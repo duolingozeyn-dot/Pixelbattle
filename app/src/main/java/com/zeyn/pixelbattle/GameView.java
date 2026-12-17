@@ -167,7 +167,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
                 if (c != null) {
                     synchronized (lock) {
                         update(dt);
-                        draw(c);
+                        renderFrame(c);
                     }
                 }
             } catch (Exception e) {
@@ -647,7 +647,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
 
     // ---------- drawing ----------
 
-    private void draw(Canvas c) {
+    private void renderFrame(Canvas c) {
         uis.clear();
         switch (screen) {
             case SC_MENU:
