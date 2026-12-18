@@ -197,8 +197,31 @@ final class Gfx {
 
     private static void weapon(Canvas c, Sim.Fighter p, Hero h, float sx, float sy, float px, int f) {
         float hx = sx + f * px * 3f, hy = sy - px * 5.5f;
-        int up = p.aimY < 0 ? 2 : (p.aimY > 0 ? -2 : 0);
-        hy -= up * px * 0.8f;
+        if (p.hasAim) {
+            float deg = (float) Math.toDegrees(p.aimAng);
+            if (f < 0) deg -= 180f;
+            c.save();
+            c.rotate(deg, hx, hy);
+            weaponShape(c, p, hx, hy, px, f);
+            c.restore();
+        } else {
+            int up = p.aimY < 0 ? 2 : (p.aimY > 0 ? -2 : 0);
+            weaponShape(c, p, hx, hy - up * px * 0.8f, px, f);
+        }
+    }
+
+    /** Pixel disc made of horizontal strips, used for the joystick. */
+    static void disc(Canvas c, float cx, float cy, float r, int color) {
+        int n = 14;
+        float step = r * 2f / n;
+        for (int i = 0; i < n; i++) {
+            float yy = -r + (i + 0.5f) * step;
+            float half = (float) Math.sqrt(Math.max(0f, r * r - yy * yy));
+            rect(c, cx - half, cy - r + i * step, half * 2f, step + 0.5f, color);
+        }
+    }
+
+    private static void weaponShape(Canvas c, Sim.Fighter p, float hx, float hy, float px, int f) {
         switch (p.hero) {
             case 0:
                 part(c, hx, hy, px, f, 0, 0, 2, 1, 0xFF8A5A2B);

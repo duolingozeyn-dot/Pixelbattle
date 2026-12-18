@@ -5,6 +5,7 @@ final class Combat {
     }
 
     static float[] dir(Sim.Fighter p) {
+        if (p.hasAim) return new float[]{(float) Math.cos(p.aimAng), (float) Math.sin(p.aimAng)};
         float ax = p.facing * (p.aimY == 0 ? 1f : 0.7071f);
         float ay = p.aimY * 0.7071f;
         return new float[]{ax, ay};
@@ -34,6 +35,17 @@ final class Combat {
         float x0 = p.facing > 0 ? p.x - 0.3f : p.x - range;
         float x1 = p.facing > 0 ? p.x + range : p.x + 0.3f;
         float y0 = p.y - 1.9f, y1 = p.y + 0.1f;
+        if (p.hasAim && p.aimY < 0) {
+            x0 = p.x - 1.0f;
+            x1 = p.x + 1.0f;
+            y0 = p.y - 1.8f - range;
+            y1 = p.y - 0.9f;
+        } else if (p.hasAim && p.aimY > 0) {
+            x0 = p.x - 1.0f;
+            x1 = p.x + 1.0f;
+            y0 = p.y - 0.9f;
+            y1 = p.y + range;
+        }
         s.event(Sim.EV_SLASH, p.x + p.facing * range * 0.5f, p.y - 0.9f, p.facing * range);
         if (!e.dead && e.x + Sim.HW > x0 && e.x - Sim.HW < x1 && e.y > y0 && e.y - Sim.HH < y1) {
             s.damage(1 - i, dmg, i, p.facing * kb, -kb * 0.4f);
@@ -45,7 +57,7 @@ final class Combat {
         Hero h = Hero.ALL[p.hero];
         p.atkT = h.atkCd;
         float[] d = dir(p);
-        float ox = p.x + p.facing * 0.5f, oy = p.y - 1.1f;
+        float ox = p.x + d[0] * 0.5f, oy = p.y - 1.1f + d[1] * 0.5f;
         float base = (float) Math.atan2(d[1], d[0]);
         switch (p.hero) {
             case 0:
@@ -110,7 +122,7 @@ final class Combat {
         Hero h = Hero.ALL[p.hero];
         p.skT = h.skillCd;
         float[] d = dir(p);
-        float ox = p.x + p.facing * 0.5f, oy = p.y - 1.1f;
+        float ox = p.x + d[0] * 0.5f, oy = p.y - 1.1f + d[1] * 0.5f;
         float base = (float) Math.atan2(d[1], d[0]);
         switch (p.hero) {
             case 0:
@@ -199,6 +211,10 @@ final class Combat {
     }
 
     private static int[] target(Sim.Fighter p) {
+        if (p.hasAim) {
+            float ax = (float) Math.cos(p.aimAng), ay = (float) Math.sin(p.aimAng);
+            return new int[]{(int) Math.floor(p.x + ax * 1.3f), (int) Math.floor(p.y - 0.9f + ay * 1.3f)};
+        }
         if (p.aimY < 0) return new int[]{(int) Math.floor(p.x), (int) Math.floor(p.y - Sim.HH - 0.5f)};
         if (p.aimY > 0) return new int[]{(int) Math.floor(p.x), (int) Math.floor(p.y - 0.001f) + 1};
         return new int[]{(int) Math.floor(p.x + p.facing * 0.9f), (int) Math.floor(p.y - 0.9f)};

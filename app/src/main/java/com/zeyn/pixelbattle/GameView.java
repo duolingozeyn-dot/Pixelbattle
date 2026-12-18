@@ -20,9 +20,8 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
     static final int M_TRAIN = 0, M_HOST = 1, M_JOIN = 2;
     static final int A_TRAIN = 1, A_HOST = 2, A_JOIN = 3, A_NEXT = 4, A_BACK = 5, A_MENU = 6,
             A_HERO = 100, A_ROOM = 200;
-    static final int[] BITS = {Sim.IN_L, Sim.IN_R, Sim.IN_UP, Sim.IN_DOWN, Sim.IN_JUMP,
-            Sim.IN_ATK, Sim.IN_SKILL, Sim.IN_DIG, Sim.IN_PLACE};
-    static final String[] PAD_LABELS = {"<", ">", "^", "v", "ПРЫЖОК", "УДАР", "СПОСОБ", "КОПАТЬ", "БЛОК"};
+    static final int[] BITS = {Sim.IN_JUMP, Sim.IN_ATK, Sim.IN_SKILL, Sim.IN_DIG, Sim.IN_PLACE};
+    static final String[] PAD_LABELS = {"ПРЫЖОК", "УДАР", "СПОСОБ", "КОПАТЬ", "БЛОК"};
 
     static final class Btn {
         final RectF r = new RectF();
@@ -57,8 +56,15 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
     final ArrayList<Part> parts = new ArrayList<>();
     final ArrayList<Btn> uis = new ArrayList<>();
     final ArrayList<Net.Room> roomList = new ArrayList<>();
-    final Btn[] pad = new Btn[9];
+    final Btn[] pad = new Btn[5];
     int padMask;
+    // virtual joystick + drag-to-aim state
+    int joyId = -1;
+    float joyCx, joyCy, joyKx, joyKy, joyDx, joyDy, joyR;
+    final int[] cap = {-1, -1, -1, -1, -1};
+    final float[] capX = new float[5], capY = new float[5];
+    boolean aimOn;
+    float aimLocal;
     final Paint T = new Paint();
     final Random rnd = new Random();
 
@@ -138,18 +144,26 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
     }
 
     private void layoutPad() {
-        float b = sh * 0.17f, m = sh * 0.04f, a = b * 0.75f;
-        pad[0].r.set(m, sh - m - b, m + b, sh - m);
-        pad[1].r.set(m + b * 1.15f, sh - m - b, m + b * 2.15f, sh - m);
-        float ax = m + b * 2.5f;
-        pad[2].r.set(ax, sh - m - a * 2 - b * 0.1f, ax + a, sh - m - a - b * 0.1f);
-        pad[3].r.set(ax, sh - m - a, ax + a, sh - m);
-        float y1 = sh - m - b, y2 = sh - m - b * 2.2f;
-        pad[5].r.set(sw - m - b, y1, sw - m, y1 + b);
-        pad[4].r.set(sw - m - b * 2.2f, y1, sw - m - b * 1.2f, y1 + b);
-        pad[6].r.set(sw - m - b, y2, sw - m, y2 + b);
-        pad[7].r.set(sw - m - b * 2.2f, y2, sw - m - b * 1.2f, y2 + b);
-        pad[8].r.set(sw - m - b * 3.4f, y2, sw - m - b * 2.4f, y2 + b);
+        float b = sh * 0.17f, m = sh * 0.04f, a = b * 1.4f;
+        pad[1].r.set(sw - m - a, sh - m - a, sw - m, sh - m);
+        float sx = sw - m - a - b * 1.15f;
+        pad[2].r.set(sx, sh - m - b, sx + b, sh - m);
+        float jy = sh - m - a - b * 1.1f;
+        pad[0].r.set(sw - m - b, jy, sw - m, jy + b);
+        pad[3].r.set(sw - m - b * 2.15f, jy, sw - m - b * 1.15f, jy + b);
+        pad[4].r.set(sw - m - b * 3.3f, jy, sw - m - b * 2.3f, jy + b);
+        joyR = sh * 0.13f;
+        joyDx = m + joyR * 1.4f;
+        joyDy = sh - m - joyR * 1.4f;
+    }
+
+    private void resetTouch() {
+        joyId = -1;
+        for (int i = 0; i < cap.length; i++) cap[i] = -1;
+        padMask = 0;
+        aimOn = false;
+        joyKx = joyDx;
+        joyKy = joyDy;
     }
 
     // ---------- main loop ----------
@@ -271,7 +285,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
         remoteInput = 0;
         sendT = 0;
         parts.clear();
-        padMask = 0;
+        resetTouch();
         for (Sim.Fighter p : sim.f) {
             p.rx = p.x;
             p.ry = p.y;
@@ -288,8 +302,8 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
         if (mode == M_HOST && net != null) {
             Net.Msg m;
             while ((m = net.inbox.poll()) != null) {
-                if (m.type == Net.T_INPUT && m.data.length >= 2) {
-                    remoteInput = ((m.data[0] & 0xff) << 8) | (m.data[1] & 0xff);
+                if (m.type == Net.T_INPUT && m.data.length >= 4) {
+                    remoteInput = java.nio.ByteBuffer.wrap(m.data).getInt();
                 }
             }
             if (!net.connected && sim.state == 0) {
@@ -348,7 +362,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
         if (sendT >= 0.033f) {
             sendT = 0;
             int in = localInput();
-            net.send(Net.T_INPUT, new byte[]{(byte) (in >> 8), (byte) in});
+            net.send(Net.T_INPUT, new byte[]{(byte) (in >> 24), (byte) (in >> 16), (byte) (in >> 8), (byte) in});
         }
         float k = Math.min(1f, 25f * dt);
         for (Sim.Fighter p : sim.f) {
@@ -485,25 +499,107 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
         synchronized (lock) {
             int action = e.getActionMasked();
             boolean down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN;
-            if (screen == SC_GAME) {
-                int mask = 0;
-                if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) {
-                    for (int i = 0; i < e.getPointerCount(); i++) {
-                        if (action == MotionEvent.ACTION_POINTER_UP && i == e.getActionIndex()) continue;
-                        float x = e.getX(i), y = e.getY(i);
-                        for (int b = 0; b < pad.length; b++) {
-                            if (pad[b].r.contains(x, y)) mask |= BITS[b];
-                        }
-                    }
-                }
-                padMask = mask;
-            }
+            if (screen == SC_GAME) gameTouch(e);
             if (down) {
                 int i = e.getActionIndex();
                 tap(e.getX(i), e.getY(i));
             }
         }
         return true;
+    }
+
+    private void gameTouch(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_CANCEL) {
+            resetTouch();
+            return;
+        }
+        int ai = e.getActionIndex();
+        boolean up = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP;
+        int upId = up ? e.getPointerId(ai) : -2;
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+            int id = e.getPointerId(ai);
+            float x = e.getX(ai), y = e.getY(ai);
+            boolean hit = false;
+            for (int b = 1; b < 5; b++) {
+                if (cap[b] < 0 && pad[b].r.contains(x, y)) {
+                    cap[b] = id;
+                    capX[b] = x;
+                    capY[b] = y;
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit && joyId < 0 && x < sw * 0.45f && y > sh * 0.2f && !pad[0].r.contains(x, y)) {
+                joyId = id;
+                joyCx = x;
+                joyCy = y;
+                joyKx = x;
+                joyKy = y;
+            }
+        }
+        if (up) {
+            for (int b = 1; b < 5; b++) if (cap[b] == upId) cap[b] = -1;
+            if (joyId == upId) {
+                joyId = -1;
+                joyKx = joyDx;
+                joyKy = joyDy;
+            }
+        }
+        int mask = 0;
+        for (int i = 0; i < e.getPointerCount(); i++) {
+            int id = e.getPointerId(i);
+            if (id == upId) continue;
+            float x = e.getX(i), y = e.getY(i);
+            boolean used = false;
+            if (id == joyId) {
+                used = true;
+                float dx = x - joyCx, dy = y - joyCy;
+                float dist = (float) Math.sqrt(dx * dx + dy * dy);
+                if (dist > joyR) {
+                    float over = (dist - joyR) / dist;
+                    joyCx += dx * over;
+                    joyCy += dy * over;
+                    dx = x - joyCx;
+                    dy = y - joyCy;
+                    dist = joyR;
+                }
+                joyKx = joyCx + dx;
+                joyKy = joyCy + dy;
+                if (dx / joyR > 0.28f) mask |= Sim.IN_R;
+                else if (dx / joyR < -0.28f) mask |= Sim.IN_L;
+                if (dy / joyR < -0.5f) mask |= Sim.IN_JUMP;
+            }
+            for (int b = 1; b < 5; b++) {
+                if (cap[b] == id) {
+                    used = true;
+                    capX[b] = x;
+                    capY[b] = y;
+                }
+            }
+            if (!used && pad[0].r.contains(x, y)) mask |= Sim.IN_JUMP;
+        }
+        boolean aim = false;
+        float ang = 0;
+        for (int b = 1; b < 5; b++) {
+            if (cap[b] < 0) continue;
+            mask |= BITS[b];
+            if (aim) continue;
+            float dx = capX[b] - pad[b].r.centerX(), dy = capY[b] - pad[b].r.centerY();
+            if (Math.sqrt(dx * dx + dy * dy) > pad[b].r.width() * 0.3f) {
+                aim = true;
+                ang = (float) Math.atan2(dy, dx);
+            }
+        }
+        aimOn = aim;
+        if (aim) {
+            float tau = (float) (Math.PI * 2);
+            float n = ang < 0 ? ang + tau : ang;
+            int q = Math.round(n / tau * 256f) & 255;
+            aimLocal = q * tau / 256f;
+            mask |= Sim.IN_AIM | (q << 10);
+        }
+        padMask = mask;
     }
 
     private void tap(float x, float y) {
@@ -809,6 +905,16 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
         for (Sim.Proj q : sim.projs) {
             Gfx.proj(c, q, (q.x - camX) * tile, (q.y - camY) * tile, tile, anim);
         }
+        if (aimOn && !sim.f[localIdx].dead) {
+            Sim.Fighter me = sim.f[localIdx];
+            float ax = (float) Math.cos(aimLocal), ay = (float) Math.sin(aimLocal);
+            float d0 = tile * 0.12f;
+            for (int k = 1; k <= 7; k++) {
+                float dist = tile * (0.9f + 0.7f * k);
+                float px = (me.rx - camX) * tile + ax * dist, py = (me.ry - 1.1f - camY) * tile + ay * dist;
+                Gfx.rect(c, px - d0 / 2f, py - d0 / 2f, d0, d0, 0xBBFFFFFF);
+            }
+        }
         for (Part p : parts) {
             float a = p.life / p.max;
             int alpha = (int) (255 * Math.min(1f, a * 1.5f));
@@ -846,12 +952,20 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
     private void drawPad(Canvas c) {
         Sim.Fighter me = sim.f[localIdx];
         Hero h = Hero.ALL[me.hero];
+        // joystick
+        boolean act = joyId >= 0;
+        float bx = act ? joyCx : joyDx, by = act ? joyCy : joyDy;
+        float kx = act ? joyKx : joyDx, ky = act ? joyKy : joyDy;
+        Gfx.disc(c, bx, by, joyR, act ? 0x66406090 : 0x33203060);
+        Gfx.disc(c, bx, by, joyR * 0.92f, act ? 0x55102040 : 0x22102040);
+        Gfx.disc(c, kx, ky, joyR * 0.45f, act ? 0xCC9FC0FF : 0x66608AD0);
+        // buttons
         for (int i = 0; i < pad.length; i++) {
             Btn b = pad[i];
             boolean on = (padMask & BITS[i]) != 0;
             int fill = on ? 0xCC7FA8FF : 0x88203060;
-            if (i == 5) fill = on ? 0xCCFF8A80 : 0x88802020;
-            if (i == 6) fill = on ? 0xCC9BE3FF : 0x88206070;
+            if (i == 1) fill = on ? 0xCCFF8A80 : 0x88802020;
+            if (i == 2) fill = on ? 0xCC9BE3FF : 0x88206070;
             Gfx.rect(c, b.r.left, b.r.top, b.r.width(), b.r.height(), fill);
             float t = Math.max(2f, sh * 0.005f);
             int border = 0xCCFFFFFF;
@@ -859,11 +973,20 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
             Gfx.rect(c, b.r.left, b.r.bottom - t, b.r.width(), t, border);
             Gfx.rect(c, b.r.left, b.r.top, t, b.r.height(), border);
             Gfx.rect(c, b.r.right - t, b.r.top, t, b.r.height(), border);
-            if (i == 6 && me.skT > 0) {
+            if (i == 2 && me.skT > 0) {
                 float ratio = Math.min(1f, me.skT / h.skillCd);
                 Gfx.rect(c, b.r.left, b.r.top, b.r.width(), b.r.height() * ratio, 0xAA000000);
             }
             fitText(c, b.label, b.r.centerX(), b.r.centerY(), b.r.width() * 0.9f, b.r.height() * 0.3f, 0xFFFFFFFF);
+            if (i >= 1 && cap[i] >= 0) {
+                float cx = b.r.centerX(), cy = b.r.centerY();
+                float ddx = capX[i] - cx, ddy = capY[i] - cy;
+                float d = sh * 0.012f;
+                for (int k = 1; k <= 5; k++) {
+                    Gfx.rect(c, cx + ddx * k / 6f - d / 2f, cy + ddy * k / 6f - d / 2f, d, d, 0xAAFFFFFF);
+                }
+                Gfx.disc(c, capX[i], capY[i], sh * 0.025f, 0xCCFFFFFF);
+            }
         }
     }
 

@@ -10,7 +10,8 @@ final class Sim {
     static final float HW = 0.38f, HH = 1.8f;
 
     static final int IN_L = 1, IN_R = 2, IN_JUMP = 4, IN_ATK = 8, IN_SKILL = 16,
-            IN_DIG = 32, IN_PLACE = 64, IN_UP = 128, IN_DOWN = 256;
+            IN_DIG = 32, IN_PLACE = 64, IN_UP = 128, IN_DOWN = 256, IN_AIM = 512;
+    // bits 10..17 of the input hold the aim angle (0..255 -> 0..2*PI)
 
     static final int EV_EXPLOSION = 1, EV_HIT = 2, EV_SLASH = 3, EV_DEATH = 4, EV_HEAL = 5,
             EV_TELE = 6, EV_SHIELD = 7, EV_BREAK = 8, EV_SPARK = 9, EV_PLACE = 10;
@@ -19,6 +20,8 @@ final class Sim {
         int hero;
         float x, y, vx, vy, hp;
         int lives = LIVES, facing = 1, aimY;
+        float aimAng;
+        boolean hasAim;
         boolean onGround, dead;
         float atkT, skT, shieldT, pierceT, poisonT, invulnT, respawnT, digT, lockT;
         int poisonOwner;
@@ -133,7 +136,16 @@ final class Sim {
         move(p);
         if (Math.abs(p.vx) > 0.5f) p.anim += DT * Math.abs(p.vx) * 0.45f;
 
-        p.aimY = (in & IN_UP) != 0 ? -1 : ((in & IN_DOWN) != 0 ? 1 : 0);
+        p.hasAim = (in & IN_AIM) != 0;
+        if (p.hasAim) {
+            p.aimAng = ((in >> 10) & 255) * (float) (Math.PI * 2 / 256);
+            float cs = (float) Math.cos(p.aimAng), sn = (float) Math.sin(p.aimAng);
+            if (cs > 0.1f) p.facing = 1;
+            else if (cs < -0.1f) p.facing = -1;
+            p.aimY = sn < -0.5f ? -1 : (sn > 0.5f ? 1 : 0);
+        } else {
+            p.aimY = (in & IN_UP) != 0 ? -1 : ((in & IN_DOWN) != 0 ? 1 : 0);
+        }
         if ((in & IN_ATK) != 0 && p.atkT <= 0) Combat.attack(this, i);
         if ((in & IN_SKILL) != 0 && p.skT <= 0) Combat.skill(this, i);
         if ((in & IN_DIG) != 0 && p.digT <= 0) Combat.dig(this, i);

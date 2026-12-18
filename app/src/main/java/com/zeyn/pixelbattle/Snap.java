@@ -27,7 +27,7 @@ final class Snap {
             o.writeShort((int) Math.ceil(p.hp));
             o.writeByte(p.lives);
             o.writeByte(p.facing);
-            o.writeByte(p.aimY);
+            o.writeByte(((int) Math.round(p.aimAng / (Math.PI * 2) * 256)) & 255);
             int flags = 0;
             if (p.dead) flags |= 1;
             if (p.shieldT > 0) flags |= 2;
@@ -35,6 +35,7 @@ final class Snap {
             if (p.poisonT > 0) flags |= 8;
             if (p.invulnT > 0) flags |= 16;
             if (p.onGround) flags |= 32;
+            if (p.hasAim) flags |= 64;
             o.writeByte(flags);
             o.writeFloat(p.skT);
             o.writeFloat(p.atkT);
@@ -87,8 +88,11 @@ final class Snap {
             p.hp = in.readShort();
             p.lives = in.readByte();
             p.facing = in.readByte();
-            p.aimY = in.readByte();
+            p.aimAng = in.readUnsignedByte() * (float) (Math.PI * 2 / 256);
             int flags = in.readByte();
+            p.hasAim = (flags & 64) != 0;
+            float sn = (float) Math.sin(p.aimAng);
+            p.aimY = !p.hasAim ? 0 : (sn < -0.5f ? -1 : (sn > 0.5f ? 1 : 0));
             p.dead = (flags & 1) != 0;
             p.shieldT = (flags & 2) != 0 ? 1f : 0f;
             p.pierceT = (flags & 4) != 0 ? 1f : 0f;
