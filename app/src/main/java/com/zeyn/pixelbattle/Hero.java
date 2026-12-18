@@ -4,7 +4,7 @@ final class Hero {
     final String name, weapon, skill;
     final int hp;
     final float speed, jump, atkCd, skillCd;
-    final int hat;            // 0 none, 1 crest, 2 wizard, 3 cap, 4 headband, 5 horns, 6 hardhat, 7 goggles
+    final int hat;            // 0 none, 1 crest, 2 wizard, 3 cap, 4 headband, 5 horns, 6 hardhat, 7 goggles, 8 santa
     final int cH, cT, cA, cP, cB;
 
     private Hero(String name, int hp, float speed, float jump, float atkCd, float skillCd,
@@ -58,5 +58,8 @@ final class Hero {
             new Hero("Строитель Кирка", 130, 6.0f, 14.5f, 0.3f, 6f, 7,
                     0xFF8B5A2B, 0xFF1E5AA8, 0xFFE8D8A0, 0xFF1E5AA8, 0xFF5A3A1A,
                     "Кирка: быстрый удар и копание", "Стена: три блока перед собой"),
+            new Hero("Дед Мороз", 115, 5.8f, 14.5f, 0.7f, 9f, 8,
+                    0xFFF5F5F5, 0xFFD02020, 0xFFF5F5F5, 0xFFB01818, 0xFF3A2A1A,
+                    "Ледяной посох: звезда замедляет врага", "Метель: холод вокруг бьёт и замедляет врага"),
     };
 }

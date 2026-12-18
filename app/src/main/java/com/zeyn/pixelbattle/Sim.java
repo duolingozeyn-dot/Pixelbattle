@@ -14,7 +14,8 @@ final class Sim {
     // bits 10..17 of the input hold the aim angle (0..255 -> 0..2*PI)
 
     static final int EV_EXPLOSION = 1, EV_HIT = 2, EV_SLASH = 3, EV_DEATH = 4, EV_HEAL = 5,
-            EV_TELE = 6, EV_SHIELD = 7, EV_BREAK = 8, EV_SPARK = 9, EV_PLACE = 10;
+            EV_TELE = 6, EV_SHIELD = 7, EV_BREAK = 8, EV_SPARK = 9, EV_PLACE = 10,
+            EV_GIFT = 11, EV_FROST = 12;
 
     static final class Fighter {
         int hero;
@@ -24,6 +25,7 @@ final class Sim {
         boolean hasAim;
         boolean onGround, dead;
         float atkT, skT, shieldT, pierceT, poisonT, invulnT, respawnT, digT, lockT;
+        float speedT, dmgT, slowT;   // gift buffs and slow
         int poisonOwner;
         float anim;
         // client-side smoothing
@@ -37,13 +39,31 @@ final class Sim {
         int type;
         float x, y, vx, vy, dmg, life, grav, expl, kb;
         int owner;
-        boolean breaks, poison, pierceBlocks;
+        boolean breaks, poison, pierceBlocks, slow;
     }
 
     static final class Mine {
         int owner;
         float x, y, arm;
     }
+
+    static final class Boss {
+        float x, y, hp, atkT, respawnT, anim;
+        boolean alive;
+        int shots;
+    }
+
+    static final class Gift {
+        float x, y, vy, life;
+        int type;   // 0 heal, 1 speed, 2 damage
+    }
+
+    static final float BOSS_HP = 350f, BOSS_HALF_W = 1.5f, BOSS_H = 6f;
+
+    final boolean xmas;
+    final Boss boss = new Boss();
+    final ArrayList<Gift> gifts = new ArrayList<>();
+    float giftT = 6f;
 
     final World world;
     final Fighter[] f = new Fighter[2];
@@ -57,7 +77,21 @@ final class Sim {
     float time;
 
     Sim(int seed, int hero0, int hero1) {
+        this(seed, hero0, hero1, false);
+    }
+
+    Sim(int seed, int hero0, int hero1, boolean xmas) {
+        this.xmas = xmas;
         world = new World(seed);
+        if (xmas) {
+            boss.x = World.W / 2f;
+            int gy = 0;
+            while (gy < World.H - 1 && !world.solid(World.W / 2, gy)) gy++;
+            boss.y = gy;
+            boss.hp = BOSS_HP;
+            boss.alive = true;
+            boss.atkT = 4f;
+        }
         int[] heroes = {hero0, hero1};
         for (int i = 0; i < 2; i++) {
             Fighter p = new Fighter();
@@ -92,6 +126,10 @@ final class Sim {
         updateFighter(1, in1);
         updateProjs();
         updateMines();
+        if (xmas) {
+            updateBoss();
+            updateGifts();
+        }
     }
 
     private void updateFighter(int i, int in) {
@@ -103,6 +141,9 @@ final class Sim {
         p.invulnT = Math.max(0, p.invulnT - DT);
         p.digT = Math.max(0, p.digT - DT);
         p.lockT = Math.max(0, p.lockT - DT);
+        p.speedT = Math.max(0, p.speedT - DT);
+        p.dmgT = Math.max(0, p.dmgT - DT);
+        p.slowT = Math.max(0, p.slowT - DT);
 
         if (p.dead) {
             p.respawnT -= DT;
@@ -120,9 +161,10 @@ final class Sim {
 
         Hero h = Hero.ALL[p.hero];
         boolean left = (in & IN_L) != 0, right = (in & IN_R) != 0;
+        float spd = h.speed * (p.speedT > 0 ? 1.4f : 1f) * (p.slowT > 0 ? 0.5f : 1f);
         float target = 0;
-        if (left) target -= h.speed;
-        if (right) target += h.speed;
+        if (left) target -= spd;
+        if (right) target += spd;
         if (p.lockT <= 0) {
             p.vx += (target - p.vx) * Math.min(1f, (p.onGround ? 18f : 8f) * DT);
         }
@@ -193,6 +235,7 @@ final class Sim {
     void damage(int target, float dmg, int src, float kx, float ky) {
         Fighter e = f[target];
         if (e.dead || e.invulnT > 0 || state == 1) return;
+        if (src >= 0 && src < 2 && f[src].dmgT > 0) dmg *= 1.5f;
         if (e.shieldT > 0) {
             event(EV_SHIELD, e.x, e.y - 0.9f, 0);
             return;
@@ -213,6 +256,7 @@ final class Sim {
         e.lives--;
         e.respawnT = 2.0f;
         e.poisonT = 0;
+        e.slowT = 0;
         event(EV_DEATH, e.x, e.y - 0.9f, 0);
         if (e.lives <= 0) {
             state = 1;
@@ -231,6 +275,7 @@ final class Sim {
         p.invulnT = 1.5f;
         p.poisonT = 0;
         p.shieldT = 0;
+        p.slowT = 0;
         p.rx = p.x;
         p.ry = p.y;
         for (int k = 0; collides(p.x, p.y) && k < 40; k++) p.y -= 1f;
@@ -252,6 +297,12 @@ final class Sim {
                 e.vx += nx * 9f;
                 e.vy += ny * 9f - 3f;
             }
+        }
+        if (xmas && boss.alive && owner >= 0 && owner < 2) {
+            float cx = Math.max(boss.x - BOSS_HALF_W, Math.min(boss.x + BOSS_HALF_W, x));
+            float cy = Math.max(boss.y - BOSS_H, Math.min(boss.y, y));
+            float ddx = cx - x, ddy = cy - y;
+            if (ddx * ddx + ddy * ddy <= radius * radius) hitBoss(dmg * 0.8f, owner);
         }
         if (breakR > 0) {
             int r = (int) Math.ceil(breakR);
@@ -300,20 +351,30 @@ final class Sim {
                         break;
                     }
                 }
-                int en = 1 - q.owner;
-                Fighter e = f[en];
-                if (!e.dead && q.x > e.x - HW - 0.15f && q.x < e.x + HW + 0.15f
-                        && q.y > e.y - HH - 0.1f && q.y < e.y + 0.1f) {
-                    if (q.expl > 0) {
-                        explode(q.x, q.y, q.expl, q.dmg, q.owner, q.breaks ? q.expl * 0.7f : 0, 0.4f);
-                    } else {
-                        float dir = q.vx >= 0 ? 1 : -1;
-                        damage(en, q.dmg, q.owner, dir * q.kb, -q.kb * 0.3f);
-                        if (q.poison && !e.dead) {
-                            e.poisonT = 4f;
-                            e.poisonOwner = q.owner;
+                for (int en = 0; en < 2 && !dead; en++) {
+                    if (q.owner < 2 && en == q.owner) continue;
+                    Fighter e = f[en];
+                    if (!e.dead && q.x > e.x - HW - 0.15f && q.x < e.x + HW + 0.15f
+                            && q.y > e.y - HH - 0.1f && q.y < e.y + 0.1f) {
+                        if (q.expl > 0) {
+                            explode(q.x, q.y, q.expl, q.dmg, q.owner, q.breaks ? q.expl * 0.7f : 0, 0.4f);
+                        } else {
+                            float dir = q.vx >= 0 ? 1 : -1;
+                            damage(en, q.dmg, q.owner, dir * q.kb, -q.kb * 0.3f);
+                            if (q.poison && !e.dead) {
+                                e.poisonT = 4f;
+                                e.poisonOwner = q.owner;
+                            }
+                            if (q.slow && !e.dead) e.slowT = 2.5f;
                         }
+                        dead = true;
                     }
+                }
+                if (!dead && xmas && boss.alive && q.owner < 2
+                        && q.x > boss.x - BOSS_HALF_W && q.x < boss.x + BOSS_HALF_W
+                        && q.y > boss.y - BOSS_H && q.y < boss.y) {
+                    if (q.expl > 0) explode(q.x, q.y, q.expl, q.dmg, q.owner, q.breaks ? q.expl * 0.7f : 0, 0.4f);
+                    else hitBoss(q.dmg, q.owner);
                     dead = true;
                 }
             }
@@ -337,6 +398,142 @@ final class Sim {
                 explode(m.x, m.y - 0.3f, 2.4f, 28f, m.owner, 1.5f, 0.4f);
                 it.remove();
             }
+        }
+    }
+
+    // ---------- new year mode ----------
+
+    void hitBoss(float dmg, int src) {
+        if (!boss.alive || state == 1) return;
+        if (src >= 0 && src < 2 && f[src].dmgT > 0) dmg *= 1.5f;
+        boss.hp -= dmg;
+        event(EV_HIT, boss.x, boss.y - BOSS_H * 0.6f, dmg);
+        if (boss.hp > 0) return;
+        boss.alive = false;
+        boss.hp = 0;
+        boss.respawnT = 45f;
+        event(EV_EXPLOSION, boss.x, boss.y - 3f, 3f);
+        event(EV_DEATH, boss.x, boss.y - 3f, 0);
+        if (src >= 0 && src < 2 && !f[src].dead) {
+            Fighter w = f[src];
+            w.hp = Hero.ALL[w.hero].hp;
+            w.shieldT = 3f;
+            w.poisonT = 0;
+            event(EV_HEAL, w.x, w.y - 0.9f, 0);
+        }
+        for (int k = 0; k < 3; k++) {
+            Gift g = new Gift();
+            g.x = boss.x + (k - 1) * 1.6f;
+            g.y = boss.y - 4f;
+            g.vy = -8f - k;
+            g.type = k;
+            g.life = 30f;
+            gifts.add(g);
+        }
+    }
+
+    private void updateBoss() {
+        Boss b = boss;
+        b.anim += DT;
+        if (!b.alive) {
+            b.respawnT -= DT;
+            if (b.respawnT <= 0) {
+                b.alive = true;
+                b.hp = BOSS_HP;
+                b.atkT = 3f;
+            }
+            return;
+        }
+        b.atkT -= DT;
+        if (b.atkT > 0) return;
+        b.shots++;
+        b.atkT = b.hp < BOSS_HP * 0.5f ? 1.3f : 2.0f;
+        float sx = b.x, sy = b.y - 5f;
+        boolean triple = b.shots % 3 == 0;
+        for (int i = 0; i < 2; i++) {
+            Fighter e = f[i];
+            if (e.dead) continue;
+            // nearest target always, the other one only on triple volleys
+            Fighter o = f[1 - i];
+            boolean nearest = o.dead || Math.abs(e.x - sx) <= Math.abs(o.x - sx);
+            if (!nearest && !triple) continue;
+            float a = (float) Math.atan2(e.y - 0.9f - sy, e.x - sx);
+            int n = triple ? 3 : 1;
+            for (int k = 0; k < n; k++) {
+                float aa = a + (k - (n - 1) / 2f) * 0.22f;
+                Proj q = new Proj();
+                q.type = 20;
+                q.owner = 2;
+                q.x = sx;
+                q.y = sy;
+                q.vx = (float) Math.cos(aa) * 11f;
+                q.vy = (float) Math.sin(aa) * 11f;
+                q.dmg = 11f;
+                q.life = 4f;
+                q.kb = 3f;
+                projs.add(q);
+            }
+        }
+    }
+
+    private void updateGifts() {
+        giftT -= DT;
+        if (giftT <= 0) {
+            giftT = 9f + rnd.nextFloat() * 5f;
+            if (gifts.size() < 4) {
+                Gift g = new Gift();
+                g.x = 6f + rnd.nextFloat() * (World.W - 12f);
+                int gy = 0;
+                while (gy < World.H - 1 && !world.solid((int) g.x, gy)) gy++;
+                g.y = Math.max(1f, gy - 10f);
+                g.type = rnd.nextInt(3);
+                g.life = 25f;
+                gifts.add(g);
+            }
+        }
+        Iterator<Gift> it = gifts.iterator();
+        while (it.hasNext()) {
+            Gift g = it.next();
+            g.life -= DT;
+            g.vy = Math.min(20f, g.vy + 25f * DT);
+            float ny = g.y + g.vy * DT;
+            if (g.vy > 0 && world.solid((int) Math.floor(g.x), (int) Math.floor(ny))) {
+                ny = (float) Math.floor(ny);
+                g.vy = 0;
+            }
+            g.y = Math.min(ny, World.H - 1f);
+            boolean taken = false;
+            for (int i = 0; i < 2 && !taken; i++) {
+                Fighter p = f[i];
+                if (p.dead) continue;
+                if (Math.abs(p.x - g.x) < 0.9f && g.y > p.y - HH - 0.2f && g.y < p.y + 0.4f) {
+                    taken = true;
+                    if (g.type == 0) p.hp = Math.min(Hero.ALL[p.hero].hp, p.hp + 30f);
+                    else if (g.type == 1) p.speedT = 8f;
+                    else p.dmgT = 8f;
+                    event(EV_GIFT, g.x, g.y - 0.4f, g.type);
+                }
+            }
+            if (taken || g.life <= 0) it.remove();
+        }
+    }
+
+    /** Cold burst around a point: damages and slows the enemy (and the tree). */
+    void frost(float x, float y, float radius, float dmg, int owner) {
+        event(EV_FROST, x, y, radius);
+        Fighter e = f[1 - owner];
+        if (!e.dead) {
+            float dx = e.x - x, dy = (e.y - 0.9f) - y;
+            if (dx * dx + dy * dy <= radius * radius) {
+                damage(1 - owner, dmg, owner, Math.signum(dx) * 4f, -2f);
+                if (!e.dead) e.slowT = 3.5f;
+            }
+        }
+        if (xmas && boss.alive) {
+            float cx = Math.max(boss.x - BOSS_HALF_W, Math.min(boss.x + BOSS_HALF_W, x));
+            float cy = Math.max(boss.y - BOSS_H, Math.min(boss.y, y));
+            float ddx = cx - x, ddy = cy - y;
+            if (ddx * ddx + ddy * ddy <= radius * radius) hitBoss(dmg, owner);
         }
     }
 }

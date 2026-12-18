@@ -18,7 +18,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
 
     static final int SC_MENU = 0, SC_SELECT = 1, SC_HOST_WAIT = 2, SC_SEARCH = 3, SC_JOINING = 4, SC_GAME = 5;
     static final int M_TRAIN = 0, M_HOST = 1, M_JOIN = 2;
-    static final int A_TRAIN = 1, A_HOST = 2, A_JOIN = 3, A_NEXT = 4, A_BACK = 5, A_MENU = 6,
+    static final int A_TRAIN = 1, A_HOST = 2, A_JOIN = 3, A_NEXT = 4, A_BACK = 5, A_MENU = 6, A_XMAS = 7,
             A_HERO = 100, A_ROOM = 200;
     static final int[] BITS = {Sim.IN_JUMP, Sim.IN_ATK, Sim.IN_SKILL, Sim.IN_DIG, Sim.IN_PLACE};
     static final String[] PAD_LABELS = {"ПРЫЖОК", "УДАР", "СПОСОБ", "КОПАТЬ", "БЛОК"};
@@ -38,6 +38,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
 
     int screen = SC_MENU, mode;
     int selHero = 0;
+    boolean xmas;
     String message = "";
     String hostIp = "";
     boolean helloSent;
@@ -71,6 +72,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
     GameView(Context c) {
         super(c);
         ctx = c;
+        xmas = c.getSharedPreferences("pb", 0).getBoolean("xmas", false);
         getHolder().addCallback(this);
         T.setAntiAlias(false);
         T.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
@@ -227,7 +229,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
                     Net.Msg m;
                     while ((m = net.inbox.poll()) != null) {
                         if (m.type == Net.T_HELLO && m.data.length >= 1) {
-                            startHostMatch(Math.max(0, Math.min(9, m.data[0])));
+                            startHostMatch(Math.max(0, Math.min(Hero.ALL.length - 1, m.data[0])));
                             break;
                         }
                     }
@@ -244,7 +246,8 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
                         if (m.type == Net.T_START && m.data.length >= 6) {
                             ByteBuffer bb = ByteBuffer.wrap(m.data);
                             int hh = bb.get(), ch = bb.get(), seed = bb.getInt();
-                            sim = new Sim(seed, hh, ch);
+                            boolean xm = m.data.length >= 7 && m.data[6] == 1;
+                            sim = new Sim(seed, hh, ch, xm);
                             localIdx = 1;
                             resetMatch();
                             screen = SC_GAME;
@@ -270,10 +273,10 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
 
     private void startHostMatch(int clientHero) {
         int seed = rnd.nextInt();
-        sim = new Sim(seed, selHero, clientHero);
+        sim = new Sim(seed, selHero, clientHero, xmas);
         localIdx = 0;
-        ByteBuffer bb = ByteBuffer.allocate(6);
-        bb.put((byte) selHero).put((byte) clientHero).putInt(seed);
+        ByteBuffer bb = ByteBuffer.allocate(7);
+        bb.put((byte) selHero).put((byte) clientHero).putInt(seed).put((byte) (xmas ? 1 : 0));
         net.send(Net.T_START, bb.array());
         resetMatch();
         screen = SC_GAME;
@@ -473,6 +476,14 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
             case Sim.EV_PLACE:
                 burst(x, y, 4, 0xFFC8924F, 0xFFDDAA66, 2f, 0.3f, 0.12f, 6f);
                 break;
+            case Sim.EV_GIFT: {
+                int g1 = ex < 0.5f ? 0xFFE53935 : (ex < 1.5f ? 0xFF2EAD55 : 0xFFF2B01E);
+                burst(x, y, 22, g1, 0xFFFFFFFF, 6f, 0.7f, 0.16f, 3f);
+                break;
+            }
+            case Sim.EV_FROST:
+                burst(x, y, 40, 0xFF9BE3FF, 0xFFFFFFFF, ex * 2.4f, 0.6f, 0.18f, 0f);
+                break;
             default:
                 break;
         }
@@ -640,6 +651,10 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
                 mode = M_JOIN;
                 screen = SC_SELECT;
                 break;
+            case A_XMAS:
+                xmas = !xmas;
+                ctx.getSharedPreferences("pb", 0).edit().putBoolean("xmas", xmas).apply();
+                break;
             case A_NEXT:
                 next();
                 break;
@@ -658,7 +673,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
 
     private void next() {
         if (mode == M_TRAIN) {
-            sim = new Sim(rnd.nextInt(), selHero, rnd.nextInt(10));
+            sim = new Sim(rnd.nextInt(), selHero, rnd.nextInt(Hero.ALL.length), xmas);
             localIdx = 0;
             resetMatch();
             screen = SC_GAME;
@@ -710,7 +725,8 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
         bt.label = label;
         bt.id = id;
         uis.add(bt);
-        box(c, bt.r, sel ? 0xFFFFC400 : 0xFF3A6FD8, sel ? 0xFFFFF2A0 : 0xFF7FA8FF);
+        box(c, bt.r, sel ? 0xFFFFC400 : (xmas ? 0xFF1E7A45 : 0xFF3A6FD8),
+                sel ? 0xFFFFF2A0 : (xmas ? 0xFFFF6A6A : 0xFF7FA8FF));
         fitText(c, label, (l + r) / 2f, (t + b) / 2f, (r - l) * 0.88f, (b - t) * 0.42f,
                 sel ? 0xFF2A1A00 : 0xFFFFFFFF);
         return bt;
@@ -737,6 +753,13 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
         float t = sh / 13f;
         Gfx.background(c, sw, sh, anim * 1.5f, t);
         float gy = sh * 0.9f;
+        if (xmas) {
+            Gfx.rect(c, 0, gy, sw, sh - gy, 0xFFD6E6F7);
+            Gfx.rect(c, 0, gy, sw, t * 0.25f, 0xFFFFFFFF);
+            Gfx.snow(c, sw, sh, anim, t);
+            Gfx.garland(c, sw, sh, anim);
+            return;
+        }
         Gfx.rect(c, 0, gy, sw, sh - gy, 0xFF8B5A2B);
         Gfx.rect(c, 0, gy, sw, t * 0.25f, 0xFF4CAF50);
     }
@@ -745,6 +768,7 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
 
     private void renderFrame(Canvas c) {
         uis.clear();
+        Gfx.xmas = screen == SC_GAME && sim != null ? sim.xmas : xmas;
         switch (screen) {
             case SC_MENU:
                 drawMenu(c);
@@ -777,18 +801,23 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
 
     private void drawMenu(Canvas c) {
         menuBackdrop(c);
-        text(c, "PIXEL BATTLE", sw / 2f, sh * 0.22f, sh * 0.13f, 0xFFFFD84D, Paint.Align.CENTER, true);
-        text(c, "арена 1 на 1 по Wi-Fi, 10 бойцов", sw / 2f, sh * 0.29f, sh * 0.04f, 0xFFFFFFFF,
+        text(c, "PIXEL BATTLE", sw / 2f, sh * 0.18f, sh * 0.13f, xmas ? 0xFFFF6A6A : 0xFFFFD84D,
                 Paint.Align.CENTER, true);
-        float w = sw * 0.36f, h = sh * 0.1f, x = (sw - w) / 2f, y = sh * 0.36f, gap = h * 1.25f;
+        text(c, xmas ? "С Новым годом! Ёлка-босс, подарки, Дед Мороз" : "арена 1 на 1 по Wi-Fi, "
+                        + Hero.ALL.length + " бойцов", sw / 2f, sh * 0.25f, sh * 0.04f, 0xFFFFFFFF,
+                Paint.Align.CENTER, true);
+        float w = sw * 0.36f, h = sh * 0.085f, x = (sw - w) / 2f, y = sh * 0.30f, gap = sh * 0.105f;
         button(c, "Создать игру", x, y, x + w, y + h, A_HOST, false);
         button(c, "Найти игру", x, y + gap, x + w, y + gap + h, A_JOIN, false);
         button(c, "Тренировка с ботом", x, y + 2 * gap, x + w, y + 2 * gap + h, A_TRAIN, false);
+        button(c, xmas ? "Новогодний режим: ВКЛ" : "Новогодний режим: ВЫКЛ", x, y + 3 * gap, x + w,
+                y + 3 * gap + h, A_XMAS, xmas);
         if (!message.isEmpty()) {
-            text(c, message, sw / 2f, sh * 0.80f, sh * 0.035f, 0xFFFF7A7A, Paint.Align.CENTER, true);
+            text(c, message, sw / 2f, sh * 0.73f, sh * 0.035f, 0xFFFF7A7A, Paint.Align.CENTER, true);
         }
-        for (int i = 0; i < 10; i++) {
-            float cx = sw * (0.08f + 0.84f * i / 9f);
+        int n = Hero.ALL.length;
+        for (int i = 0; i < n; i++) {
+            float cx = sw * (0.08f + 0.84f * i / (n - 1f));
             Gfx.portrait(c, i, cx, sh * 0.92f, sh * 0.17f);
         }
     }
@@ -797,10 +826,10 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
         menuBackdrop(c);
         Gfx.rect(c, 0, 0, sw, sh, 0x88101828);
         text(c, "Выбери бойца", sw / 2f, sh * 0.09f, sh * 0.06f, 0xFFFFD84D, Paint.Align.CENTER, true);
-        float cw = sw * 0.17f, ch = sh * 0.27f;
-        float gx = (sw - 5 * cw) / 6f, top = sh * 0.13f, gapY = sh * 0.03f;
-        for (int i = 0; i < 10; i++) {
-            int col = i % 5, row = i / 5;
+        float cw = sw * 0.145f, ch = sh * 0.27f;
+        float gx = (sw - 6 * cw) / 7f, top = sh * 0.13f, gapY = sh * 0.03f;
+        for (int i = 0; i < Hero.ALL.length; i++) {
+            int col = i % 6, row = i / 6;
             float l = gx + col * (cw + gx), t = top + row * (ch + gapY);
             Btn b = new Btn();
             b.r.set(l, t, l + cw, t + ch);
@@ -881,6 +910,21 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
                 Gfx.tile(c, sim.world, tx, ty, (tx - camX) * tile, (ty - camY) * tile, tile);
             }
         }
+        if (sim.xmas) {
+            for (int tx = Math.max(1, x0); tx <= Math.min(World.W - 2, x1); tx++) {
+                int hh = (tx * 73856093) ^ 0x5bd1e995;
+                if (Math.floorMod(hh >> 5, 9) != 0 || Math.abs(tx - World.W / 2) < 4) continue;
+                int gy = 0;
+                while (gy < World.H - 1 && !sim.world.solid(tx, gy)) gy++;
+                Gfx.pine(c, (tx + 0.5f - camX) * tile, (gy - camY) * tile, tile, hh, true);
+            }
+            if (sim.boss.alive) {
+                Gfx.boss(c, sim.boss, (sim.boss.x - camX) * tile, (sim.boss.y - camY) * tile, tile, anim);
+            }
+            for (Sim.Gift g : sim.gifts) {
+                Gfx.gift(c, g.type, (g.x - camX) * tile, (g.y - camY) * tile, tile, anim);
+            }
+        }
         for (Sim.Mine m : sim.mines) {
             Gfx.mine(c, m, (m.x - camX) * tile, (m.y - camY) * tile, tile, anim);
         }
@@ -897,6 +941,9 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
             }
             if (p.poisonT > 0) Gfx.rect(c, sx - tile * 0.15f, sy - tile * 2.4f, tile * 0.3f, tile * 0.3f, 0xFF55DD66);
             if (p.pierceT > 0) Gfx.rect(c, sx - tile * 0.15f, sy - tile * 2.4f, tile * 0.3f, tile * 0.3f, 0xFFFFA020);
+            if (p.speedT > 0) Gfx.rect(c, sx - tile * 0.6f, sy - tile * 2.4f, tile * 0.3f, tile * 0.3f, 0xFF2EAD55);
+            if (p.dmgT > 0) Gfx.rect(c, sx + tile * 0.3f, sy - tile * 2.4f, tile * 0.3f, tile * 0.3f, 0xFFF2B01E);
+            if (p.slowT > 0) Gfx.rect(c, sx - tile * 0.15f, sy - tile * 2.75f, tile * 0.3f, tile * 0.3f, 0xFF9BE3FF);
             float hp = Math.max(0, p.hp) / Hero.ALL[p.hero].hp;
             Gfx.rect(c, sx - tile * 0.6f, sy - tile * 2.15f, tile * 1.2f, tile * 0.14f, 0xFF000000);
             Gfx.rect(c, sx - tile * 0.6f + 1, sy - tile * 2.15f + 1, (tile * 1.2f - 2) * hp, tile * 0.14f - 2,
@@ -923,12 +970,32 @@ final class GameView extends SurfaceView implements SurfaceHolder.Callback, Runn
             Gfx.rect(c, (p.x - camX) * tile - s / 2f, (p.y - camY) * tile - s / 2f, s, s, argb);
         }
         c.restore();
+        if (sim.xmas) Gfx.snow(c, sw, sh, anim, tile);
         drawHud(c);
         drawPad(c);
         if (sim.state == 1) drawOver(c);
     }
 
     private void drawHud(Canvas c) {
+        if (sim.xmas) {
+            Gfx.garland(c, sw, sh, anim);
+            float bw0 = sw * 0.3f, bx0 = (sw - bw0) / 2f, by0 = sh * 0.075f, bh0 = sh * 0.03f;
+            if (sim.boss.alive) {
+                text(c, "ЁЛКА-БОСС", sw / 2f, sh * 0.065f, sh * 0.028f, 0xFFFFD84D, Paint.Align.CENTER, true);
+                Gfx.rect(c, bx0, by0, bw0, bh0, 0xFF000000);
+                Gfx.rect(c, bx0 + 2, by0 + 2, (bw0 - 4) * Math.max(0f, sim.boss.hp / Sim.BOSS_HP), bh0 - 4,
+                        0xFFE5483C);
+            } else {
+                text(c, "Ёлка вырастет через " + (int) Math.ceil(sim.boss.respawnT) + " с", sw / 2f,
+                        sh * 0.075f, sh * 0.028f, 0xFFDDEEFF, Paint.Align.CENTER, true);
+            }
+            if (sim.time < 7f) {
+                text(c, "Новогодний режим: победи ёлку, она стреляет шарами", sw / 2f, sh * 0.2f, sh * 0.04f,
+                        0xFFFFFFFF, Paint.Align.CENTER, true);
+                text(c, "Подарки: красный лечит, зелёный ускоряет, золотой усиливает урон", sw / 2f,
+                        sh * 0.255f, sh * 0.032f, 0xFFFFE066, Paint.Align.CENTER, true);
+            }
+        }
         for (int k = 0; k < 2; k++) {
             int idx = k == 0 ? localIdx : 1 - localIdx;
             Sim.Fighter p = sim.f[idx];

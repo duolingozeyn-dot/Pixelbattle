@@ -50,6 +50,11 @@ final class Combat {
         if (!e.dead && e.x + Sim.HW > x0 && e.x - Sim.HW < x1 && e.y > y0 && e.y - Sim.HH < y1) {
             s.damage(1 - i, dmg, i, p.facing * kb, -kb * 0.4f);
         }
+        Sim.Boss b = s.boss;
+        if (s.xmas && b.alive && b.x + Sim.BOSS_HALF_W > x0 && b.x - Sim.BOSS_HALF_W < x1
+                && b.y > y0 && b.y - Sim.BOSS_H < y1) {
+            s.hitBoss(dmg, i);
+        }
     }
 
     static void attack(Sim s, int i) {
@@ -104,6 +109,11 @@ final class Combat {
             case 9:
                 melee(s, i, 1.6f, 14f, 5f);
                 break;
+            case 10: {
+                Sim.Proj q = proj(s, 21, i, ox, oy, d[0] * 18f, d[1] * 18f, 13f, 2f, 3f);
+                q.slow = true;
+                break;
+            }
             default:
                 break;
         }
@@ -205,6 +215,9 @@ final class Combat {
                 }
                 break;
             }
+            case 10:
+                s.frost(p.x, p.y - 0.9f, 4.2f, 12f, i);
+                break;
             default:
                 break;
         }

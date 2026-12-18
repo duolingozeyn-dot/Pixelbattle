@@ -39,6 +39,23 @@ final class Snap {
             o.writeByte(flags);
             o.writeFloat(p.skT);
             o.writeFloat(p.atkT);
+            int fl2 = 0;
+            if (p.speedT > 0) fl2 |= 1;
+            if (p.dmgT > 0) fl2 |= 2;
+            if (p.slowT > 0) fl2 |= 4;
+            o.writeByte(fl2);
+        }
+        if (s.xmas) {
+            o.writeByte(s.boss.alive ? 1 : 0);
+            o.writeFloat(s.boss.hp);
+            o.writeFloat(s.boss.respawnT);
+            o.writeFloat(s.boss.atkT);
+            o.writeByte(s.gifts.size());
+            for (Sim.Gift g : s.gifts) {
+                o.writeByte(g.type);
+                o.writeFloat(g.x);
+                o.writeFloat(g.y);
+            }
         }
         o.writeShort(s.projs.size());
         for (Sim.Proj q : s.projs) {
@@ -101,6 +118,25 @@ final class Snap {
             p.onGround = (flags & 32) != 0;
             p.skT = in.readFloat();
             p.atkT = in.readFloat();
+            int fl2 = in.readByte();
+            p.speedT = (fl2 & 1) != 0 ? 1f : 0f;
+            p.dmgT = (fl2 & 2) != 0 ? 1f : 0f;
+            p.slowT = (fl2 & 4) != 0 ? 1f : 0f;
+        }
+        if (s.xmas) {
+            s.boss.alive = in.readByte() == 1;
+            s.boss.hp = in.readFloat();
+            s.boss.respawnT = in.readFloat();
+            s.boss.atkT = in.readFloat();
+            int gn = in.readUnsignedByte();
+            s.gifts.clear();
+            for (int k = 0; k < gn; k++) {
+                Sim.Gift g = new Sim.Gift();
+                g.type = in.readByte();
+                g.x = in.readFloat();
+                g.y = in.readFloat();
+                s.gifts.add(g);
+            }
         }
         int n = in.readShort();
         s.projs.clear();
